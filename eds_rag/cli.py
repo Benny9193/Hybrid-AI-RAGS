@@ -40,15 +40,23 @@ def cmd_snapshot(args, settings: Settings) -> int:
     return 0
 
 
+def _load_seed(args, settings: Settings) -> Seed:
+    return Seed.load(args.seed or settings.seed_path,
+                     args.seed_local or settings.seed_local_path)
+
+
 def cmd_build(args, settings: Settings) -> int:
     introspected = _source_docs(args, settings)
     if not introspected:
         print("no snapshot/connection given: building SEED-ONLY index (annotated tables, no columns)")
-    merged = merge(introspected, Seed.load(args.seed or settings.seed_path))
+    merged = merge(introspected, _load_seed(args, settings))
     store = SchemaStore(args.index or settings.index_path)
     stats = store.rebuild(merged.docs, get_embedder(args.embedder or settings.embedder))
     print(f"indexed {stats['docs']} docs ({stats['embedded']} embedded, {stats['reused']} reused) "
           f"-> {store.path}")
+    if merged.excluded:
+        print(f"excluded {len(merged.excluded)} objects by exclude_name_patterns "
+              f"(e.g. {', '.join(merged.excluded[:3])})")
     for s in merged.stale_annotations:
         print(f"warning: {s}")
     return 0
@@ -62,7 +70,7 @@ def cmd_refresh(args, settings: Settings) -> int:
     if args.snapshot_out:
         save_snapshot(new, args.snapshot_out)
     store = SchemaStore(index)
-    merged = merge(new, Seed.load(args.seed or settings.seed_path))
+    merged = merge(new, _load_seed(args, settings))
     stored = store.all_docs()
     report = diff_docs(stored, merged.docs)
     report.stale_annotations = merged.stale_annotations
@@ -123,6 +131,7 @@ def main(argv: list[str] | None = None) -> int:
         sp.add_argument("--index", help="SQLite index path (default $EDS_RAG_INDEX or data/eds_schema.db)")
         sp.add_argument("--embedder", help="hashing | fastembed[:model] | voyage[:model]")
         sp.add_argument("--seed", help="seed annotations YAML (default: the packaged eds_rag/data/eds_seed.yaml)")
+        sp.add_argument("--seed-local", help="private seed overlay YAML (default $EDS_RAG_SEED_LOCAL)")
         if source:
             g = sp.add_mutually_exclusive_group()
             g.add_argument("--snapshot", help="introspection snapshot JSON to use instead of a live DB")

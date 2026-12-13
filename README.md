@@ -91,6 +91,7 @@ eds-rag check-sql "SELECT * FROM dbo.CrossRefs WHERE ItemId = 42"
 | `EDS_SAMPLE_ROWS` | `5` | Sample rows in `get_table_detail` |
 | `EDS_AUDIT_LOG` | *(off)* | JSONL audit log of every query and plan request |
 | `EDS_RAG_SEED` | `eds_rag/data/eds_seed.yaml` | Seed annotations file |
+| `EDS_RAG_SEED_LOCAL` | *(off)* | Private seed overlay merged on top, for org-specific rules you don't want in the repo. See `eds_seed.local.example.yaml`. |
 | `EDS_ALLOW_WRITABLE_LOGIN` | *(off)* | `1` skips the read-only login check. Only for a throwaway local DB. |
 
 ### Embedders

@@ -1,0 +1,29 @@
+# Example private seed overlay. Copy to eds_seed.local.yaml (gitignored via
+# *.local.yaml) and set EDS_RAG_SEED_LOCAL to its path, or pass --seed-local.
+#
+# Same shape as eds_rag/data/eds_seed.yaml. It is merged on top of the shared
+# seed: lists (aliases, gotchas, expected_joins, exclude_name_patterns) are
+# appended, dicts (column_gotchas, schema_gotchas) are merged key by key, and
+# scalars (description, domain, approx_rows) are replaced.
+#
+# Put organisation-specific knowledge here: reporting conventions, fiscal
+# calendars, supplier IDs to consolidate, internal definitions of "spend".
+
+rules:
+  column_gotchas:
+    PODate: >-
+      Filter dates by our fiscal year (e.g. Jul 1 - Jun 30) with a half-open range.
+
+domains:
+  reporting:
+    description: >-
+      Our reporting conventions: fiscal year boundaries, what "spend" means,
+      which supplier IDs roll up to one name.
+    aliases: [fiscal year, spend, top vendors]
+
+tables:
+  dbo.Vendors:
+    gotchas:
+      - >-
+        Supplier "Example Co" has VendorIds 101 and 202 - group them together
+        when ranking or totalling spend.

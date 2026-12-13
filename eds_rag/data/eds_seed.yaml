@@ -11,11 +11,37 @@
 # declared FK or introspection confirms the column exists.
 
 rules:
+  # Regexes (Python `re.search`) matched against the object name and the
+  # schema-qualified name. Matching objects are left out of the index
+  # entirely: they won't show up in search_schema, and run_query will
+  # reject them as unknown tables. Tables annotated under `tables:` are
+  # never excluded. Keep these narrow - numbered views (vw_Savings1) and
+  # Temp/Tmp work tables may be in active use, so they are NOT excluded.
+  exclude_name_patterns:
+    - '(?i)(?<!la)test\d*$'        # POHeaderTest, vw_ReqTotalsByVendor_TEST, CoverViewNewTest1 (not *Latest)
+    - '(?i)^test'                  # TestFF, TestAllFF
+    - '(?i)_old$'                  # PODetail_old, BidItems_Old
+    - '[a-z]Old$'                  # OrderBookDetailOld (case-sensitive: keeps DetailHold)
+    - '(?i)_bk_?\d{6,8}'           # vw_ReqDetail_BK20241205, Users_..._BK_20260708
+    - '(?i)_saved_\d+'             # BidRequestItemMergeActions_Saved_101521
+    - '_\d{8}$|[A-Za-z]\d{8}$'    # POHeaderSummary_04232018, EmailBlastAddresses08132012
+    - '(?i)-removed'               # vw_ReqDetail-removed 12082010
   # Applied to every table/view that has a column with this exact name.
   column_gotchas:
     Manufacturor: >-
       Column is spelled `Manufacturor` (sic) - not `Manufacturer`. Use the
       misspelling or the query will fail.
+    ManufacturorNumber: >-
+      Column is spelled `ManufacturorNumber` (sic) - not `ManufacturerNumber`.
+      Use the misspelling or the query will fail.
+    ManufacturorPartNumber: >-
+      Column is spelled `ManufacturorPartNumber` (sic) - not
+      `ManufacturerPartNumber`. Use the misspelling or the query will fail.
+    BidHeaderId: >-
+      The bid key is `BidHeaderId` - never `BidHeaderKey` on dbo tables. (Some
+      archive.* bid tables still carry the legacy `BidHeaderKey`; only use it
+      there.) Use BidHeaderId on BidHeaders / Bids / Awards and every join that
+      reaches them.
   # Applied to tables that carry a soft-delete / active flag. The rule text
   # is formatted with the column the table actually uses.
   active_flag_columns: [Active, IsActive]
@@ -74,6 +100,10 @@ tables:
       converts 1:1 into a PO.
     aliases: [requisition, req, purchase request, order request]
   dbo.Detail:
+    gotchas:
+      - >-
+        No ExtendedPrice and no UnitPrice columns. Line value =
+        Quantity * BidPrice (GrossPrice instead of BidPrice when UseGrossPrices = 1).
     domain: procurement
     approx_rows: 30000000
     description: >-
@@ -95,7 +125,9 @@ tables:
     description: >-
       Purchase order header. Created from an approved requisition (1:1 after
       conversion).
-    aliases: [purchase order, purchase orders, po header, orders]
+    aliases: [purchase order, purchase orders, po header, orders, spend, total spend,
+              vendor spend, po spend, dollars spent, amount spent, how much ordered,
+              purchases, order volume]
     expected_joins:
       - {column: RequisitionId, ref: dbo.Requisitions.RequisitionId}
   dbo.PODetailItems:
@@ -129,9 +161,12 @@ tables:
       writes.
     aliases: [crosswalk, cross reference, vendor item, vendor price, item price, pricing]
     expected_joins:
-      - {column: VendorId, ref: dbo.Vendors.VendorId}
       - {column: CatalogId, ref: dbo.Catalog.CatalogId}
       - {column: ItemId, ref: dbo.Items.ItemId}
+    gotchas:
+      - >-
+        No VendorId column - reach the vendor through CatalogId ->
+        dbo.Catalog.VendorId. Price columns are CatalogPrice / GrossPrice.
   dbo.Items:
     domain: catalog
     approx_rows: 30000000
@@ -146,6 +181,8 @@ tables:
 
   # -------------------------------------------------------------- bidding
   dbo.BidHeaders:
+    gotchas:
+      - The bid key is BidHeaderId - never BidHeaderKey.
     domain: bidding
     description: >-
       A bid / RFP / solicitation header (the cooperative bid itself, not a
@@ -165,6 +202,8 @@ tables:
     expected_joins:
       - {column: BidHeaderId, ref: dbo.BidHeaders.BidHeaderId}
   dbo.Bids:
+    gotchas:
+      - The bid key is BidHeaderId - never BidHeaderKey.
     domain: bidding
     description: >-
       A vendor's submission against a bid header (vendor response). Not the
@@ -178,8 +217,15 @@ tables:
     description: Line-level results / vendor responses per bid item.
     aliases: [bid results, bid line responses, bid pricing]
     expected_joins:
-      - {column: BidId, ref: dbo.Bids.BidId}
+      - {column: BidHeaderId, ref: dbo.BidHeaders.BidHeaderId}
+      - {column: BidRequestItemId, ref: dbo.BidRequestItems.BidRequestItemId}
+    gotchas:
+      - >-
+        No BidId column - join to the bid by BidHeaderId (and to the requested
+        line by BidRequestItemId). ~34M rows: always filter by BidHeaderId.
   dbo.Awards:
+    gotchas:
+      - The bid key is BidHeaderId - never BidHeaderKey.
     domain: bidding
     description: Bid awards - which vendor won which bid / line.
     aliases: [award, awarded, winning bid, contract award]

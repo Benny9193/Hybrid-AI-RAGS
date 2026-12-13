@@ -126,3 +126,68 @@ def test_missing_seed_file_is_an_error(tmp_path):
 
     with pytest.raises(FileNotFoundError):
         Seed.load(tmp_path / "nope.yaml")
+
+
+def test_exclude_name_patterns_drop_test_and_backup_objects():
+    keep = ["PO", "DetailHold", "vw_LatestCrossRef", "vw_Savings1", "POTemp", "FreezeItems2015"]
+    drop = [
+        "POHeaderTest", "POHeader_Test", "vw_ReqTotalsByVendor_TEST", "CoverViewNewTest1",
+        "TestFF", "dchtest", "PODetail_old", "BidItems_Old", "OrderBookDetailOld",
+        "vw_ReqDetail_BK20241205", "Users_Kingston11718930_BK_20260708",
+        "BidRequestItemMergeActions_Saved_101521", "POHeaderSummary_04232018",
+        "EmailBlastAddresses08132012", "vw_ReqDetail-removed 12082010",
+    ]
+    docs = [TableDoc(schema="dbo", name=n) for n in keep + drop]
+    res = merge(docs, Seed.load())
+    names = {d.name for d in res.docs}
+    assert set(keep) <= names
+    assert not names & set(drop)
+    assert res.excluded == sorted(f"dbo.{n}" for n in drop)
+
+
+def test_seed_annotated_table_is_never_excluded():
+    seed = Seed.load()
+    seed.rules = {**seed.rules, "exclude_name_patterns": ["^PO$"]}
+    res = merge([TableDoc(schema="dbo", name="PO")], seed)
+    assert any(d.full_name == "dbo.PO" for d in res.docs)
+    assert res.excluded == []
+
+
+def test_local_seed_overlay_merges_on_top(tmp_path):
+    local = tmp_path / "eds_seed.local.yaml"
+    local.write_text(
+        "rules:\n"
+        "  column_gotchas:\n"
+        "    PODate: Use the fiscal year.\n"
+        "  exclude_name_patterns: ['^Scratch']\n"
+        "domains:\n"
+        "  reporting: {description: Our conventions., aliases: [fiscal year]}\n"
+        "tables:\n"
+        "  dbo.Vendors: {gotchas: [VendorIds 1 and 2 are one supplier.], aliases: [supplier, merchant]}\n"
+        "  DBO.PO: {description: Overridden description.}\n",
+        encoding="utf-8",
+    )
+    base = Seed.load()
+    seed = Seed.load(local=local)
+    # dicts merge, lists append (deduplicated), scalars replace
+    assert seed.rules["column_gotchas"]["PODate"] == "Use the fiscal year."
+    assert set(base.rules["column_gotchas"]) < set(seed.rules["column_gotchas"])
+    assert seed.rules["exclude_name_patterns"][-1] == "^Scratch"
+    assert len(seed.rules["exclude_name_patterns"]) == len(base.rules["exclude_name_patterns"]) + 1
+    vendors = seed.tables["dbo.Vendors"]
+    assert vendors["gotchas"] == ["VendorIds 1 and 2 are one supplier."]
+    assert vendors["aliases"].count("supplier") == 1 and "merchant" in vendors["aliases"]
+    assert vendors["description"] == base.tables["dbo.Vendors"]["description"]
+    # table keys match case-insensitively instead of creating a duplicate entry
+    assert "DBO.PO" not in seed.tables
+    assert seed.tables["dbo.PO"]["description"] == "Overridden description."
+    assert seed.tables["dbo.PO"]["aliases"] == base.tables["dbo.PO"]["aliases"]
+    names = {d.full_name for d in merge([], seed).docs}
+    assert "domain.reporting" in names
+
+
+def test_missing_local_seed_is_an_error(tmp_path):
+    import pytest
+
+    with pytest.raises(FileNotFoundError):
+        Seed.load(local=tmp_path / "nope.local.yaml")
