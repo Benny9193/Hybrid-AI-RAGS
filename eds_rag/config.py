@@ -15,6 +15,7 @@ def _int(name: str, default: int) -> int:
 class Settings:
     index_path: str = "data/eds_schema.db"
     seed_path: str | None = None
+    seed_local_path: str | None = None  # private overlay (org-specific rules)
     conn_str: str | None = None  # ODBC connection string for the READ-ONLY login
     embedder: str = "hashing"
     max_rows: int = 1000
@@ -29,6 +30,7 @@ class Settings:
         return cls(
             index_path=os.environ.get("EDS_RAG_INDEX", cls.index_path),
             seed_path=os.environ.get("EDS_RAG_SEED") or None,
+            seed_local_path=os.environ.get("EDS_RAG_SEED_LOCAL") or None,
             conn_str=os.environ.get("EDS_SQL_CONN") or None,
             embedder=os.environ.get("EDS_RAG_EMBEDDER", cls.embedder),
             max_rows=_int("EDS_MAX_ROWS", cls.max_rows),
